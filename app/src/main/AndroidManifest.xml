@@ -11,7 +11,8 @@
     <!-- Optional but safe -->
     <uses-feature android:name="android.hardware.camera" android:required="false"/>
 
-    <application
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" />
+    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
         android:allowBackup="true"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"

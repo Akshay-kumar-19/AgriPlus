@@ -120,7 +120,14 @@ fun HomeScreen(navController: NavController) {
         bmp?.let { onImageSelected(it) }
     }
 
-    val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+    // Permission launcher for accessing gallery (READ_MEDIA_IMAGES on Android 13+, READ_EXTERNAL_STORAGE otherwise)
+    val galleryPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) {
+            galleryLauncher.launch("image/*")
+        } else {
+            errorMessage = "Storage permission denied"
+        }
+    }
         if (granted) {
             cameraLauncher.launch(null)
         } else {
@@ -478,7 +485,13 @@ fun HomeScreen(navController: NavController) {
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         OutlinedButton(
-                            onClick = { galleryLauncher.launch("image/*") },
+                            onClick = {
+                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                    galleryPermissionLauncher.launch(Manifest.permission.READ_MEDIA_IMAGES)
+                                } else {
+                                    galleryPermissionLauncher.launch(Manifest.permission.READ_EXTERNAL_STORAGE)
+                                }
+                            },
                             modifier = Modifier.weight(1f),
                             shape = RoundedCornerShape(10.dp),
                             colors = ButtonDefaults.outlinedButtonColors(contentColor = AppPalette.text)
