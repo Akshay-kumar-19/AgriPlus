@@ -95,10 +95,33 @@ fun HomeScreen(navController: NavController) {
     fun getBitmapFromUri(uri: Uri): Bitmap {
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             val source = android.graphics.ImageDecoder.createSource(context.contentResolver, uri)
-            android.graphics.ImageDecoder.decodeBitmap(source)
+            android.graphics.ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
+                // Photos from modern phones can be very large.  Limit the decoded bitmap so
+                // selecting one cannot exhaust the app's memory.
+                val size = info.size
+                val largestSide = maxOf(size.width, size.height)
+                if (largestSide > 1600) {
+                    val scale = 1600f / largestSide
+                    decoder.setTargetSize(
+                        (size.width * scale).toInt(),
+                        (size.height * scale).toInt()
+                    )
+                }
+            }
         } else {
             @Suppress("DEPRECATION")
-            MediaStore.Images.Media.getBitmap(context.contentResolver, uri)
+            MediaStore.Images.Media.getBitmap(context.contentResolver, uri).let { fullSize ->
+                val largestSide = maxOf(fullSize.width, fullSize.height)
+                if (largestSide <= 1600) fullSize else {
+                    val scale = 1600f / largestSide
+                    Bitmap.createScaledBitmap(
+                        fullSize,
+                        (fullSize.width * scale).toInt(),
+                        (fullSize.height * scale).toInt(),
+                        true
+                    ).also { fullSize.recycle() }
+                }
+            }
         }
     }
 
@@ -120,14 +143,24 @@ fun HomeScreen(navController: NavController) {
         bmp?.let { onImageSelected(it) }
     }
 
-    // Permission launcher for accessing gallery (READ_MEDIA_IMAGES on Android 13+, READ_EXTERNAL_STORAGE otherwise)
-    val galleryPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) {
-            galleryLauncher.launch("image/*")
-        } else {
-            errorMessage = "Storage permission denied"
+    // GetContent gives this app read access to only the image the user selects. It does not
+    // require broad media/storage permission and works with Android's selected-photo flow.
+    val galleryContentLauncher = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        uri?.let {
+            runCatching { getBitmapFromUri(it) }
+                .onSuccess { bmp ->
+                    imageUri = it
+                    onImageSelected(bmp)
+                }
+                .onFailure {
+                    errorMessage = "Could not open that image. Please choose another photo."
+                }
         }
     }
+
+
+    // Permission launcher for accessing camera
+    val cameraPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) {
             cameraLauncher.launch(null)
         } else {
@@ -135,13 +168,8 @@ fun HomeScreen(navController: NavController) {
         }
     }
 
-    val galleryLauncher = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
-        uri?.let {
-            imageUri = it
-            val bmp = getBitmapFromUri(it)
-            onImageSelected(bmp)
-        }
-    }
+
+
 
     fun bitmapToBase64(bitmap: Bitmap): String {
         val stream = ByteArrayOutputStream()
@@ -485,13 +513,7 @@ fun HomeScreen(navController: NavController) {
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         OutlinedButton(
-                            onClick = {
-                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                                    galleryPermissionLauncher.launch(Manifest.permission.READ_MEDIA_IMAGES)
-                                } else {
-                                    galleryPermissionLauncher.launch(Manifest.permission.READ_EXTERNAL_STORAGE)
-                                }
-                            },
+                            onClick = { galleryContentLauncher.launch("image/*") },
                             modifier = Modifier.weight(1f),
                             shape = RoundedCornerShape(10.dp),
                             colors = ButtonDefaults.outlinedButtonColors(contentColor = AppPalette.text)
@@ -502,7 +524,7 @@ fun HomeScreen(navController: NavController) {
                         }
 
                         Button(
-                            onClick = { permissionLauncher.launch(Manifest.permission.CAMERA) },
+                            onClick = { cameraPermissionLauncher.launch(Manifest.permission.CAMERA) },
                             modifier = Modifier.weight(1f),
                             shape = RoundedCornerShape(10.dp),
                             colors = ButtonDefaults.buttonColors(containerColor = AppPalette.surfaceAlt)
